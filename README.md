@@ -52,3 +52,12 @@ bash deploy/install-cron.sh          # תזמון אוטומטי
 bash deploy/run.sh --discover        # בדיקה ידנית (לא שולח כלום)
 ```
 לוג: `~/homework-bot.log`. מצב: `~/homework-state.json`.
+
+
+### הרצה על המחשב האישי (Windows)
+```powershell
+git clone https://github.com/danpar318-source/webtop-homework-bot; cd webtop-homework-bot
+powershell -ExecutionPolicy Bypass -File deploy\windows\setup.ps1
+powershell -ExecutionPolicy Bypass -File deploy\windows\run.ps1 --discover   # בדיקה, לא שולח כלום
+```
+משימה מתוזמנת `WebtopHomeworkBot` רצה א'–ו' בין 12:00 ל-14:20, כל 10 דקות, וכשהמחשב דלוק והמשתמש מחובר. הלוג: `%USERPROFILE%\homework-bot.log`.
