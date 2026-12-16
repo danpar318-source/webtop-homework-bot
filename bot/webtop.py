@@ -1,0 +1,136 @@
+"""Webtop (SmartSchool) access: Ministry of Education login with Playwright,
+then the app's own JSON API (cookie auth) from inside the logged-in page."""
+import json
+import logging
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import List, Optional
+
+from playwright.sync_api import sync_playwright, Page
+
+log = logging.getLogger(__name__)
+
+WEBTOP = "https://webtop.smartschool.co.il"
+API = "https://webtopserver.smartschool.co.il/server"
+MOE_ENTRY = "https://www.webtop.co.il/applications/loginMOENew/default.aspx"
+DEBUG_DIR = Path(os.environ.get("DEBUG_DIR", "debug"))
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+
+@dataclass
+class TaskFile:
+    name: str
+    token: str
+    _page: Optional[Page] = field(default=None, repr=False)
+    _data: Optional[bytes] = field(default=None, repr=False)
+
+    def download(self) -> bytes:
+        return self._data or b""
+
+
+@dataclass
+class Task:
+    key: str
+    subject: str
+    title: str = ""
+    description: str = ""
+    topic: str = ""
+    teacher: str = ""
+    given: str = ""        # ISO date the task was given in class
+    due: str = ""          # ISO due date
+    due_lesson: str = ""
+    files: List[TaskFile] = field(default_factory=list)
+
+
+def _debug(name: str, data) -> None:
+    DEBUG_DIR.mkdir(exist_ok=True)
+    p = DEBUG_DIR / name
+    if isinstance(data, (bytes, bytearray)):
+        p.write_bytes(data)
+    elif isinstance(data, str):
+        p.write_text(data, encoding="utf-8")
+    else:
+        p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def login(page: Page) -> None:
+    user = os.environ["MOE_USERNAME"].strip()
+    pwd = os.environ["MOE_PASSWORD"]
+    log.info("opening Ministry of Education login")
+    page.goto(MOE_ENTRY, wait_until="domcontentloaded", timeout=90_000)
+    page.wait_for_url(re.compile(r"lgn\.edu\.gov\.il"), timeout=60_000)
+    page.wait_for_load_state("networkidle", timeout=60_000)
+    # make sure the "username + password" tab is selected
+    tab = page.get_by_role("tab", name=re.compile("קוד משתמש וסיסמה"))
+    if tab.count() and not page.get_by_role("textbox", name="קוד המשתמש שלך").is_visible():
+        tab.first.click()
+    page.get_by_role("textbox", name="קוד המשתמש שלך").fill(user)
+    pw = page.locator('input[type="password"]:visible').first
+    pw.click()
+    pw.fill(pwd)
+    page.wait_for_timeout(1500)
+    page.locator('button[type="submit"]:visible').first.click()
+    try:
+        page.wait_for_url(re.compile(r"webtop\.smartschool\.co\.il/(?!account/login)"), timeout=90_000)
+    except Exception:
+        _debug("login_fail.png", page.screenshot(full_page=True))
+        _debug("login_fail.html", page.content())
+        body = page.locator("body").inner_text()[:500]
+        raise RuntimeError(f"login did not reach Webtop. url={page.url} text={body!r}")
+    page.wait_for_load_state("networkidle", timeout=60_000)
+    log.info("logged in: %s", page.url)
+
+
+def api(page: Page, path: str, body: dict) -> dict:
+    """POST to the Webtop API from inside the page (same cookies/CORS as the app)."""
+    res = page.evaluate(
+        """async ([url, body]) => {
+            const r = await fetch(url, {method: 'POST', credentials: 'include',
+                headers: {'Content-Type': 'application/json', 'language': 'he', 'rememberMe': '0'},
+                body: JSON.stringify(body)});
+            return {status: r.status, text: await r.text()};
+        }""",
+        [f"{API}/{path}", body],
+    )
+    if res["status"] != 200:
+        raise RuntimeError(f"{path}: HTTP {res['status']} {res['text'][:200]}")
+    return json.loads(res["text"])
+
+
+def get_file(page: Page, token: str) -> bytes:
+    b64 = page.evaluate(
+        """async (url) => {
+            const r = await fetch(url, {credentials: 'include'});
+            const buf = new Uint8Array(await r.arrayBuffer());
+            let s = ''; for (let i = 0; i < buf.length; i += 0x8000)
+                s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+            return btoa(s);
+        }""",
+        f"{API}/api/stream/GetFile?token={token}",
+    )
+    import base64
+    return base64.b64decode(b64)
+
+
+def fetch_tasks(discover: bool = False) -> List[Task]:
+    from .parse import collect_tasks  # endpoint + field mapping
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
+        ctx = browser.new_context(locale="he-IL", timezone_id="Asia/Jerusalem", user_agent=UA,
+                                  viewport={"width": 1366, "height": 900})
+        ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
+        page = ctx.new_page()
+        try:
+            login(page)
+            tasks = collect_tasks(page, api, get_file, discover=discover)
+            # download attachments while the session is alive
+            for t in tasks:
+                for f in t.files:
+                    if f._data is None:
+                        f._data = get_file(page, f.token)
+            return tasks
+        finally:
+            browser.close()

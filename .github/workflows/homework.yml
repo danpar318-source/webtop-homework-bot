@@ -1,0 +1,85 @@
+name: homework
+# GitHub cron is UTC and may run late; the bot itself decides by Israel time
+# (12:00 / 13:30 checks, 14:00 "no homework") which slot is due.
+on:
+  schedule:
+    - cron: "*/15 8-13 * * 0-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "what to run"
+        type: choice
+        default: force-check
+        options: [force-check, discover, list-groups, test-message, dry-run]
+
+concurrency:
+  group: homework
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MOE_USERNAME: ${{ secrets.MOE_USERNAME }}
+      MOE_PASSWORD: ${{ secrets.MOE_PASSWORD }}
+      GREEN_API_INSTANCE: ${{ secrets.GREEN_API_INSTANCE }}
+      GREEN_API_TOKEN: ${{ secrets.GREEN_API_TOKEN }}
+      GREEN_API_URL: ${{ secrets.GREEN_API_URL }}
+      GREEN_API_MEDIA_URL: ${{ secrets.GREEN_API_MEDIA_URL }}
+      WA_GROUP_ID: ${{ secrets.WA_GROUP_ID }}
+      TZ: Asia/Jerusalem
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Anything due now?
+        id: due
+        if: github.event_name == 'schedule'
+        run: python -m bot.main --check-due
+
+      - name: Install browser
+        if: github.event_name != 'schedule' || steps.due.outputs.due == 'true'
+        run: python -m playwright install --with-deps chromium
+
+      - name: Scheduled check
+        if: github.event_name == 'schedule' && steps.due.outputs.due == 'true'
+        run: python -m bot.main
+
+      - name: Manual run
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          case "${{ inputs.mode }}" in
+            force-check)  python -m bot.main --force ;;
+            discover)     python -m bot.main --discover ;;
+            list-groups)  python -m bot.main --list-groups ;;
+            test-message) python -m bot.main --test-message ;;
+            dry-run)      python -m bot.main --force --dry-run ;;
+          esac
+
+      - name: Save state
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "homework-bot"
+            git config user.email "homework-bot@users.noreply.github.com"
+            git add state.json
+            git commit -m "state: $(date +%F\ %H:%M)"
+            git push
+          fi
+
+      - name: Debug files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-${{ github.run_id }}
+          path: debug/
+          retention-days: 5
+          if-no-files-found: ignore
