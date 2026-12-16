@@ -61,7 +61,10 @@ def _dump(page: Page, tag: str) -> str:
     try:
         _debug(f"{tag}.png", page.screenshot(full_page=True))
         _debug(f"{tag}.html", page.content())
-        info += " text=" + repr(page.locator("body").inner_text()[:400])
+        body = page.locator("body").inner_text()[:600]
+        info += " text=" + repr(body)
+        # Android terminals draw Hebrew visually reversed; print a copy that reads correctly there
+        log.error("page text (reversed for terminal):\n%s", "\n".join(l[::-1] for l in body.splitlines() if l.strip()))
     except Exception as e:
         info += f" (dump failed: {e})"
     log.error("%s: %s", tag, info)
