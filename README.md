@@ -38,3 +38,17 @@
 ## תקלות
 - **הרצה שנכשלה:** GitHub שולח מייל. ההתחברות נכשלה? ב-artifact יש צילום מסך (`login_fail.png`).
 - **WhatsApp התנתק:** הלוג יראה `state=notAuthorized`. סורקים QR מחדש בקונסול של Green API.
+
+
+## הרצה על שרת בישראל (Oracle Cloud Always Free, אזור ירושלים)
+
+GitHub Actions נחסם על ידי Webtop (403 מ-CloudFront), ולכן הבוט רץ על VM קטן בישראל:
+
+```bash
+git clone https://github.com/danpar318-source/webtop-homework-bot && cd webtop-homework-bot
+bash deploy/setup.sh                 # התקנה
+nano ~/.homework-bot.env             # למלא את הסודות
+bash deploy/install-cron.sh          # תזמון אוטומטי
+bash deploy/run.sh --discover        # בדיקה ידנית (לא שולח כלום)
+```
+לוג: `~/homework-bot.log`. מצב: `~/homework-state.json`.
