@@ -56,12 +56,46 @@ def _debug(name: str, data) -> None:
         p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _dump(page: Page, tag: str) -> str:
+    info = f"url={page.url} title={page.title()!r}"
+    try:
+        _debug(f"{tag}.png", page.screenshot(full_page=True))
+        _debug(f"{tag}.html", page.content())
+        info += " text=" + repr(page.locator("body").inner_text()[:400])
+    except Exception as e:
+        info += f" (dump failed: {e})"
+    log.error("%s: %s", tag, info)
+    return info
+
+
+def _enter_moe(page: Page) -> None:
+    """Reach lgn.edu.gov.il, trying the direct entry first, then the Webtop button."""
+    try:
+        page.goto(MOE_ENTRY, wait_until="domcontentloaded", timeout=45_000)
+        page.wait_for_url(re.compile(r"lgn\.edu\.gov\.il"), timeout=30_000)
+        return
+    except Exception as e:
+        log.warning("direct MoE entry failed (%s)", str(e).splitlines()[0])
+        _dump(page, "moe_entry_fail")
+    page.goto(WEBTOP + "/account/login", wait_until="domcontentloaded", timeout=60_000)
+    page.wait_for_timeout(5000)
+    try:
+        page.get_by_role("button", name=re.compile("אשר cookies")).click(timeout=3000)
+    except Exception:
+        pass
+    page.get_by_role("button", name=re.compile("הזדהות משרד החינוך")).click(timeout=20_000)
+    page.wait_for_url(re.compile(r"lgn\.edu\.gov\.il"), timeout=60_000)
+
+
 def login(page: Page) -> None:
     user = os.environ["MOE_USERNAME"].strip()
     pwd = os.environ["MOE_PASSWORD"]
     log.info("opening Ministry of Education login")
-    page.goto(MOE_ENTRY, wait_until="domcontentloaded", timeout=90_000)
-    page.wait_for_url(re.compile(r"lgn\.edu\.gov\.il"), timeout=60_000)
+    try:
+        _enter_moe(page)
+    except Exception as e:
+        info = _dump(page, "login_fail")
+        raise RuntimeError(f"could not reach MoE login page: {str(e).splitlines()[0]} | {info}")
     page.wait_for_load_state("networkidle", timeout=60_000)
     # make sure the "username + password" tab is selected
     tab = page.get_by_role("tab", name=re.compile("קוד משתמש וסיסמה"))
@@ -76,10 +110,8 @@ def login(page: Page) -> None:
     try:
         page.wait_for_url(re.compile(r"webtop\.smartschool\.co\.il/(?!account/login)"), timeout=90_000)
     except Exception:
-        _debug("login_fail.png", page.screenshot(full_page=True))
-        _debug("login_fail.html", page.content())
-        body = page.locator("body").inner_text()[:500]
-        raise RuntimeError(f"login did not reach Webtop. url={page.url} text={body!r}")
+        info = _dump(page, "login_fail")
+        raise RuntimeError(f"login did not reach Webtop | {info}")
     page.wait_for_load_state("networkidle", timeout=60_000)
     log.info("logged in: %s", page.url)
 
