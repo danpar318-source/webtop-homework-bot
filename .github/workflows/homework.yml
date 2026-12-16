@@ -21,6 +21,8 @@ permissions:
 
 jobs:
   run:
+    # scheduled runs start only after setup is verified (repo variable BOT_ENABLED=true)
+    if: github.event_name != 'schedule' || vars.BOT_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
