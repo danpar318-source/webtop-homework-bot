@@ -62,7 +62,7 @@ def _dump(page: Page, tag: str) -> str:
         _debug(f"{tag}.png", page.screenshot(full_page=True))
         _debug(f"{tag}.html", page.content())
         body = page.locator("body").inner_text()[:600]
-        info += " text=" + repr(body)
+        info += " text(reversed)=" + " / ".join(l[::-1] for l in body.splitlines() if l.strip())
         # Android terminals draw Hebrew visually reversed; print a copy that reads correctly there
         log.error("page text (reversed for terminal):\n%s", "\n".join(l[::-1] for l in body.splitlines() if l.strip()))
     except Exception as e:
@@ -104,12 +104,23 @@ def login(page: Page) -> None:
     tab = page.get_by_role("tab", name=re.compile("קוד משתמש וסיסמה"))
     if tab.count() and not page.get_by_role("textbox", name="קוד המשתמש שלך").is_visible():
         tab.first.click()
-    page.get_by_role("textbox", name="קוד המשתמש שלך").fill(user)
+    box = page.get_by_role("textbox", name="קוד המשתמש שלך")
+    box.click()
+    box.press_sequentially(user, delay=70)          # real key events, the page validates on them
     pw = page.locator('input[type="password"]:visible').first
     pw.click()
-    pw.fill(pwd)
-    page.wait_for_timeout(1500)
-    page.locator('button[type="submit"]:visible').first.click()
+    pw.press_sequentially(pwd, delay=70)
+    page.wait_for_timeout(2500)
+    log.info("submitting (url=%s) user_len=%s pass_len=%s", page.url,
+             len(box.input_value()), len(pw.input_value()))
+    pw.press("Enter")
+    page.wait_for_timeout(8000)
+    if "lgn.edu.gov.il" in page.url:
+        # Enter did not submit: click the real submit button, not a tab
+        btn = page.locator('button[type="submit"]:visible, input[type="submit"]:visible').first
+        if btn.count():
+            log.info("clicking submit button")
+            btn.click()
     try:
         page.wait_for_url(re.compile(r"webtop\.smartschool\.co\.il/(?!account/login)"), timeout=90_000)
     except Exception:
