@@ -9,7 +9,7 @@ DIR="$HOME/webtop-homework-bot"
 SUDO=""; command -v sudo >/dev/null && SUDO="sudo"
 $SUDO timedatectl set-timezone Asia/Jerusalem 2>/dev/null || true
 $SUDO apt-get update -y
-$SUDO apt-get install -y git python3-venv python3-pip cron tzdata
+DEBIAN_FRONTEND=noninteractive TZ=Asia/Jerusalem $SUDO apt-get install -y git python3-venv python3-pip python3-dev build-essential cron tzdata
 
 [ -d "$DIR/.git" ] && git -C "$DIR" pull --ff-only || git clone "$REPO_URL" "$DIR"
 cd "$DIR"
