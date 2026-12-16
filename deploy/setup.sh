@@ -6,9 +6,10 @@ set -euo pipefail
 REPO_URL="${REPO_URL:-https://github.com/danpar318-source/webtop-homework-bot}"
 DIR="$HOME/webtop-homework-bot"
 
-sudo timedatectl set-timezone Asia/Jerusalem
-sudo apt-get update -y
-sudo apt-get install -y git python3-venv python3-pip cron
+SUDO=""; command -v sudo >/dev/null && SUDO="sudo"
+$SUDO timedatectl set-timezone Asia/Jerusalem 2>/dev/null || true
+$SUDO apt-get update -y
+$SUDO apt-get install -y git python3-venv python3-pip cron tzdata
 
 [ -d "$DIR/.git" ] && git -C "$DIR" pull --ff-only || git clone "$REPO_URL" "$DIR"
 cd "$DIR"
