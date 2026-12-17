@@ -128,10 +128,9 @@ def run(force: bool, dry: bool, discover: bool) -> int:
     day["slots"] += due
 
     if none_due:
+        # "no homework" message disabled at the user's request (2026-12-17); log only.
         if day["sent"] == 0 and not day["none_sent"]:
-            log.info("no homework today -> %s", NONE_TEXT)
-            if not dry:
-                wa.send_text(chat, fmt.none_message(now, NONE_TEXT))
+            log.info("no homework today (no message sent, by design)")
             day["none_sent"] = True
         day["slots"].append(NONE_AT)
 
