@@ -174,6 +174,23 @@ def token_login(ctx, page: Page, token: str) -> None:
     log.info("token login ok url=%s", page.url)
 
 
+def bio_login(ctx, page: Page, path: str) -> None:
+    """Mint a fresh webToken from a loginByBio request body captured once from a real browser."""
+    body = json.load(open(path, encoding="utf-8"))
+    page.goto(WEBTOP + "/account/login", wait_until="domcontentloaded", timeout=60_000)
+    page.wait_for_timeout(2000)
+    try:
+        api(page, "user/loginByBio", body)
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"loginByBio failed: {e}") from e
+    page.goto(WEBTOP + "/dashboard", wait_until="domcontentloaded", timeout=60_000)
+    page.wait_for_timeout(5000)
+    if "/account/login" in page.url:
+        _dump(page, "bio_fail")
+        raise RuntimeError("loginByBio did not give a session | url=" + page.url)
+    log.info("bio login ok url=%s", page.url)
+
+
 def fetch_tasks(discover: bool = False) -> List[Task]:
     from .parse import collect_tasks  # endpoint + field mapping
     with sync_playwright() as p:
@@ -184,7 +201,10 @@ def fetch_tasks(discover: bool = False) -> List[Task]:
         page = ctx.new_page()
         try:
             token = os.environ.get("WEBTOP_TOKEN", "").strip()
-            if token:
+            bio = os.environ.get("WEBTOP_BIO_FILE", "").strip()
+            if bio and os.path.exists(os.path.expanduser(bio)):
+                bio_login(ctx, page, os.path.expanduser(bio))
+            elif token:
                 token_login(ctx, page, token)
             else:
                 login(page)
