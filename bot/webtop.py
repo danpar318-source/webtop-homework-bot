@@ -300,21 +300,46 @@ def token_login(ctx, page: Page, token: str) -> None:
     log.info("token login ok (%d/%d probes returned 200)", len(ok), len(results))
 
 
-def bio_login(ctx, page: Page, path: str) -> None:
+def mint_token_via_bio(ctx, page: Page, path: str) -> str:
     """Mint a fresh webToken from a loginByBio request body captured once from a real browser."""
     body = json.load(open(path, encoding="utf-8"))
     page.goto(WEBTOP + "/account/login", wait_until="domcontentloaded", timeout=60_000)
     page.wait_for_timeout(2000)
+    r = _raw_post(page, "api/user/loginByBio", body)
+    log.info("loginByBio -> %s (%d chars)", r["status"], len(r["text"]))
+    if r["status"] != 200:
+        raise RuntimeError(f"loginByBio HTTP {r['status']}")
+    for c in ctx.cookies():
+        if c["name"] == "webToken" and c["value"]:
+            log.info("loginByBio: webToken from Set-Cookie")
+            return c["value"]
     try:
-        api(page, "api/user/loginByBio", body)
+        data = json.loads(r["text"])
     except Exception as e:  # noqa: BLE001
-        raise RuntimeError(f"loginByBio failed: {e}") from e
-    page.goto(WEBTOP + "/dashboard", wait_until="domcontentloaded", timeout=60_000)
-    page.wait_for_timeout(5000)
-    if "/account/login" in page.url:
-        _dump(page, "bio_fail")
-        raise RuntimeError("loginByBio did not give a session | url=" + page.url)
-    log.info("bio login ok url=%s", page.url)
+        raise RuntimeError(f"loginByBio: bad JSON: {e}") from e
+
+    def find(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if isinstance(v, str) and "token" in k.lower() and len(v) > 40:
+                    return v
+                f = find(v)
+                if f:
+                    return f
+        elif isinstance(o, list):
+            for v in o:
+                f = find(v)
+                if f:
+                    return f
+        return None
+
+    tok = find(data)
+    if tok:
+        log.info("loginByBio: token from response body")
+        return tok
+    keys = list(data.keys()) if isinstance(data, dict) else type(data).__name__
+    inner = list(data["data"].keys()) if isinstance(data, dict) and isinstance(data.get("data"), dict) else None
+    raise RuntimeError(f"loginByBio: no token found (keys={keys}, data keys={inner}, status={data.get('status') if isinstance(data, dict) else None})")
 
 
 def fetch_tasks(discover: bool = False) -> List[Task]:
@@ -329,8 +354,8 @@ def fetch_tasks(discover: bool = False) -> List[Task]:
             token = os.environ.get("WEBTOP_TOKEN", "").strip()
             bio = os.environ.get("WEBTOP_BIO_FILE", "").strip()
             if bio and os.path.exists(os.path.expanduser(bio)):
-                bio_login(ctx, page, os.path.expanduser(bio))
-            elif token:
+                token = mint_token_via_bio(ctx, page, os.path.expanduser(bio))
+            if token:
                 token_login(ctx, page, token)
                 from .parse import tasks_from_probe
                 tasks = tasks_from_probe(ctx.webtop_probe)
