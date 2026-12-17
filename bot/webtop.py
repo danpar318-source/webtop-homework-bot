@@ -161,6 +161,19 @@ def get_file(page: Page, token: str) -> bytes:
     return base64.b64decode(b64)
 
 
+def token_login(ctx, page: Page, token: str) -> None:
+    """Use a long-lived webToken cookie (captured once from a real browser) instead of a password."""
+    for dom in (".smartschool.co.il", "webtopserver.smartschool.co.il"):
+        ctx.add_cookies([{"name": "webToken", "value": token, "domain": dom, "path": "/",
+                          "secure": True, "sameSite": "None"}])
+    page.goto(WEBTOP + "/dashboard", wait_until="domcontentloaded", timeout=60_000)
+    page.wait_for_timeout(5000)
+    if "/account/login" in page.url:
+        _dump(page, "token_fail")
+        raise RuntimeError("WEBTOP_TOKEN rejected (expired or replaced by another login) | url=" + page.url)
+    log.info("token login ok url=%s", page.url)
+
+
 def fetch_tasks(discover: bool = False) -> List[Task]:
     from .parse import collect_tasks  # endpoint + field mapping
     with sync_playwright() as p:
@@ -170,7 +183,11 @@ def fetch_tasks(discover: bool = False) -> List[Task]:
         ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
         page = ctx.new_page()
         try:
-            login(page)
+            token = os.environ.get("WEBTOP_TOKEN", "").strip()
+            if token:
+                token_login(ctx, page, token)
+            else:
+                login(page)
             tasks = collect_tasks(page, api, get_file, discover=discover)
             # download attachments while the session is alive
             for t in tasks:
