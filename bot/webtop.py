@@ -162,12 +162,12 @@ def get_file(page: Page, token: str) -> bytes:
 
 
 PROBES = [
-    ("dashboard/CheckToken", {}),
-    ("dashboard/InitDashboard", {}),
-    ("dashboard/GetHomeWork", {}),
-    ("PupilCard/GetPupilLessonsAndHomework", {}),
-    ("assignmentsHomework/GetBySubject", {}),
-    ("Spaces/GetMyTasksList", {}),
+    ("api/dashboard/CheckToken", {}),
+    ("api/dashboard/InitDashboard", {}),
+    ("api/dashboard/GetHomeWork", {}),
+    ("api/PupilCard/GetPupilLessonsAndHomework", {}),
+    ("api/assignmentsHomework/GetBySubject", {}),
+    ("api/Spaces/GetMyTasksList", {}),
 ]
 
 
@@ -223,7 +223,7 @@ def bio_login(ctx, page: Page, path: str) -> None:
     page.goto(WEBTOP + "/account/login", wait_until="domcontentloaded", timeout=60_000)
     page.wait_for_timeout(2000)
     try:
-        api(page, "user/loginByBio", body)
+        api(page, "api/user/loginByBio", body)
     except Exception as e:  # noqa: BLE001
         raise RuntimeError(f"loginByBio failed: {e}") from e
     page.goto(WEBTOP + "/dashboard", wait_until="domcontentloaded", timeout=60_000)
