@@ -69,7 +69,12 @@ class GreenApi:
             return best
         # The journal does not always list messages typed into the own "message yourself" chat;
         # fall back to the chat history of that chat.
-        r = requests.post(self._url(self.api_url, "getChatHistory"), json={"chatId": me, "count": 30}, timeout=60)
+        # Green API rate-limits the journal methods (HTTP 429): wait and retry.
+        for _ in range(4):
+            time.sleep(7)
+            r = requests.post(self._url(self.api_url, "getChatHistory"), json={"chatId": me, "count": 30}, timeout=60)
+            if r.status_code != 429:
+                break
         r.raise_for_status()
         for m in r.json():  # newest first
             text = (m.get("textMessage") or m.get("caption") or (m.get("extendedTextMessage") or {}).get("text") or "").strip()

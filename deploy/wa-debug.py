@@ -26,7 +26,11 @@ for method in ("lastOutgoingMessages", "lastIncomingMessages"):
 # --- self-chat history (safe summary) ---
 try:
     me = wid
-    r = requests.post(f"{base}/getChatHistory/{tok}", json={"chatId": me, "count": 10}, timeout=60)
+    for _ in range(4):
+        time.sleep(7)
+        r = requests.post(f"{base}/getChatHistory/{tok}", json={"chatId": me, "count": 10}, timeout=60)
+        if r.status_code != 429:
+            break
     print("\ngetChatHistory(self): HTTP", r.status_code, "count:", len(r.json()) if r.ok else "-")
     if r.ok:
         for m in r.json()[:6]:
