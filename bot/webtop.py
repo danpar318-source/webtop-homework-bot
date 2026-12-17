@@ -227,6 +227,23 @@ def token_login(ctx, page: Page, token: str) -> None:
             except Exception:  # noqa: BLE001
                 parsed = txt[:500]
             results.append({"path": path, "req": {"id": "<child>", "year": 0}, "status": r["status"], "body": parsed})
+    # third round: details (files) for a few assignments that have attachments
+    try:
+        by_due = next(x for x in results if x["path"].endswith("GetByDue"))["body"]
+        with_files = [i for i in by_due["data"]["items"] if i.get("filesCount")][:2]
+    except Exception:  # noqa: BLE001
+        with_files = []
+    for it in with_files:
+        body = {"id": child, "year": 0, "historyId": it["id"]}
+        r = _raw_post(page, "api/assignmentsHomework/GetAssignment", body)
+        txt = r["text"]
+        log.info("probe GetAssignment(%s) -> %s (%d chars)", it["id"], r["status"], len(txt))
+        try:
+            parsed = json.loads(txt)
+        except Exception:  # noqa: BLE001
+            parsed = txt[:500]
+        results.append({"path": "api/assignmentsHomework/GetAssignment", "req": {"historyId": it["id"]},
+                        "status": r["status"], "body": parsed})
     _debug("api_probe.json", results)
     ok = [x for x in results if x["status"] == 200]
     if not ok:
