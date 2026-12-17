@@ -45,3 +45,24 @@ class GreenApi:
         r = requests.get(self._url(self.api_url, "getContacts"), params={"group": "true"}, timeout=60)
         r.raise_for_status()
         return [c for c in r.json() if str(c.get("id", "")).endswith("@g.us")]
+
+    def own_id(self) -> str:
+        r = requests.get(self._url(self.api_url, "getWaSettings"), timeout=30)
+        r.raise_for_status()
+        return r.json().get("wid", "")
+
+    def latest_self_token(self, prefix: str = "WT:", minutes: int = 1440) -> str:
+        """Newest message the account owner sent to their own chat that starts with `prefix`."""
+        me = self.own_id()
+        if not me:
+            return ""
+        r = requests.get(self._url(self.api_url, "lastOutgoingMessages"), params={"minutes": minutes}, timeout=60)
+        r.raise_for_status()
+        best_ts, best = 0, ""
+        for m in r.json():
+            if m.get("chatId") != me:
+                continue
+            text = (m.get("textMessage") or (m.get("extendedTextMessage") or {}).get("text") or "").strip()
+            if text.upper().startswith(prefix.upper()) and int(m.get("timestamp", 0)) >= best_ts:
+                best_ts, best = int(m.get("timestamp", 0)), text[len(prefix):].strip()
+        return best

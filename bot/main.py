@@ -123,7 +123,19 @@ def run(force: bool, dry: bool, discover: bool) -> int:
 
     from . import webtop as _wt
     _wt.KNOWN.update(state["sent"].keys())
-    tasks = fetch_tasks()
+    try:
+        tasks = fetch_tasks()
+    except Exception as e:  # noqa: BLE001
+        log.error("fetch failed: %s", str(e)[:300])
+        if not dry and not day.get("alert_sent"):
+            try:
+                wa.send_text(wa.own_id(), "🔑 בוט שיעורי הבית לא הצליח להתחבר ל-Webtop. "
+                             "כדי לתקן: התחבר ל-Webtop, העתק את ה-webToken, ושלח לעצמך כאן הודעה: WT:<ה-token>")
+                day["alert_sent"] = True
+                save_state(state)
+            except Exception as e2:  # noqa: BLE001
+                log.error("alert failed: %s", e2)
+        return 4
     log.info("fetched %d task(s)", len(tasks))
     n = send_tasks(wa, chat, tasks, state, today, dry)
     day["sent"] += n

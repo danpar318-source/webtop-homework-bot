@@ -359,6 +359,14 @@ def fetch_tasks(discover: bool = False) -> List[Task]:
         page = ctx.new_page()
         try:
             token = os.environ.get("WEBTOP_TOKEN", "").strip()
+            try:  # a token the owner sent to his own WhatsApp chat ("WT:<token>") wins
+                from .whatsapp import GreenApi
+                wa_token = GreenApi().latest_self_token()
+                if wa_token:
+                    token = wa_token
+                    log.info("using the token from the WhatsApp self-chat (%d chars)", len(wa_token))
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not read token from WhatsApp: %s", e)
             bio = os.environ.get("WEBTOP_BIO_FILE", "").strip()
             if bio and os.path.exists(os.path.expanduser(bio)):
                 token = mint_token_via_bio(ctx, page, os.path.expanduser(bio))
