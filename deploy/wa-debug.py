@@ -32,6 +32,8 @@ try:
         if r.status_code != 429:
             break
     print("\ngetChatHistory(self): HTTP", r.status_code, "count:", len(r.json()) if r.ok else "-")
+    if not r.ok:
+        print("  reply:", r.text[:200].replace(tok, "***"))
     if r.ok:
         for m in r.json()[:6]:
             t = (m.get("textMessage") or m.get("caption") or "")
