@@ -377,6 +377,9 @@ def fetch_tasks(discover: bool = False) -> List[Task]:
                 attach_files(page, ctx.webtop_child, tasks)
                 return tasks
             else:
+                if os.environ.get("ALLOW_PASSWORD_LOGIN", "").strip() != "1":
+                    raise RuntimeError("no Webtop token: send yourself a WhatsApp message  WT:<webToken>  "
+                                       "(password login is disabled to avoid locking the account)")
                 login(page)
             tasks = collect_tasks(page, api, get_file, discover=discover)
             # download attachments while the session is alive
