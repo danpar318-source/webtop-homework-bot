@@ -8,7 +8,7 @@ tok = env("GREEN_API_TOKEN")
 
 def get(method, **params):
     r = requests.get(f"{base}/{method}/{tok}", params=params, timeout=60)
-    return r.status_code, (r.json() if r.headers.get("content-type", "").startswith("application/json") else r.text[:200])
+    return r.status_code, (r.json() if r.headers.get("content-type", "").startswith("application/json") else r.text[:600])
 
 st, s = get("getWaSettings"); wid = s.get("wid", "") if isinstance(s, dict) else ""
 print("wid:", (wid[:5] + "..." + wid[-8:]) if wid else s)
@@ -33,7 +33,7 @@ try:
             break
     print("\ngetChatHistory(self): HTTP", r.status_code, "count:", len(r.json()) if r.ok else "-")
     if not r.ok:
-        print("  reply:", r.text[:200].replace(tok, "***"))
+        print("  reply:", r.text[:600].replace(tok, "***"))
     if r.ok:
         for m in r.json()[:6]:
             t = (m.get("textMessage") or m.get("caption") or "")
