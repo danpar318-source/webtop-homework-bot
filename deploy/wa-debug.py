@@ -22,3 +22,15 @@ for method in ("lastOutgoingMessages", "lastIncomingMessages"):
             print(" ", time.strftime("%H:%M", time.localtime(int(m.get("timestamp", 0)))),
                   "self" if cid == wid else cid[:6] + "..", m.get("type"), m.get("typeMessage"),
                   "len", len(text), "start", repr(text[:3]))
+
+# --- self-chat history (safe summary) ---
+try:
+    me = wid
+    r = requests.post(f"{base}/getChatHistory/{tok}", json={"chatId": me, "count": 10}, timeout=60)
+    print("\ngetChatHistory(self): HTTP", r.status_code, "count:", len(r.json()) if r.ok else "-")
+    if r.ok:
+        for m in r.json()[:6]:
+            t = (m.get("textMessage") or m.get("caption") or "")
+            print("  ", m.get("type"), m.get("typeMessage"), "len", len(t), "start", repr(t[:3]))
+except Exception as e:
+    print("getChatHistory failed:", type(e).__name__)

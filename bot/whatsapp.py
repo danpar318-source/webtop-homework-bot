@@ -65,4 +65,14 @@ class GreenApi:
             text = (m.get("textMessage") or (m.get("extendedTextMessage") or {}).get("text") or "").strip()
             if text.upper().startswith(prefix.upper()) and int(m.get("timestamp", 0)) >= best_ts:
                 best_ts, best = int(m.get("timestamp", 0)), text[len(prefix):].strip()
-        return best
+        if best:
+            return best
+        # The journal does not always list messages typed into the own "message yourself" chat;
+        # fall back to the chat history of that chat.
+        r = requests.post(self._url(self.api_url, "getChatHistory"), json={"chatId": me, "count": 30}, timeout=60)
+        r.raise_for_status()
+        for m in r.json():  # newest first
+            text = (m.get("textMessage") or m.get("caption") or (m.get("extendedTextMessage") or {}).get("text") or "").strip()
+            if text.upper().startswith(prefix.upper()):
+                return text[len(prefix):].strip()
+        return ""
