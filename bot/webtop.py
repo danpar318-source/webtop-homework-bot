@@ -209,6 +209,24 @@ def token_login(ctx, page: Page, token: str) -> None:
         except Exception:  # noqa: BLE001
             parsed = txt[:500]
         results.append({"path": path, "req": body, "status": r["status"], "body": parsed})
+    # second round: the real homework endpoints (shapes taken from Webtop's own JS)
+    child = None
+    try:
+        init = next(x for x in results if x["path"].endswith("InitDashboard"))["body"]
+        child = init["data"]["childrens"][0]["id"]
+    except Exception as e:  # noqa: BLE001
+        log.warning("no child id in InitDashboard: %s", e)
+    if child:
+        for path, body in [("api/assignmentsHomework/GetAccess", {"id": child, "year": 0}),
+                           ("api/assignmentsHomework/GetByDue", {"id": child, "year": 0})]:
+            r = _raw_post(page, path, body)
+            txt = r["text"]
+            log.info("probe %s -> %s (%d chars)", path, r["status"], len(txt))
+            try:
+                parsed = json.loads(txt)
+            except Exception:  # noqa: BLE001
+                parsed = txt[:500]
+            results.append({"path": path, "req": {"id": "<child>", "year": 0}, "status": r["status"], "body": parsed})
     _debug("api_probe.json", results)
     ok = [x for x in results if x["status"] == 200]
     if not ok:
