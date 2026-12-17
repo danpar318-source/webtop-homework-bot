@@ -92,7 +92,7 @@ def _enter_moe(page: Page) -> None:
 
 def login(page: Page) -> None:
     user = os.environ["MOE_USERNAME"].strip()
-    pwd = os.environ["MOE_PASSWORD"]
+    pwd = os.environ["MOE_PASSWORD"].strip()
     log.info("opening Ministry of Education login")
     try:
         _enter_moe(page)

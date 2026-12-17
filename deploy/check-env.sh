@@ -11,8 +11,9 @@ u, p = vals.get("MOE_USERNAME", ""), vals.get("MOE_PASSWORD", "")
 print("username:", u, "| length", len(u))
 print("username chars:", " ".join(f"{c}(U+{ord(c):04X})" for c in u))
 print("password length:", len(p))
-print("password has spaces/quotes/non-ascii:",
-      any(c.isspace() or c in "\"'" or ord(c) > 126 for c in p))
+print("trailing/leading space in username:", u != u.strip(), "| in password:", p != p.strip())
+print("password has inner spaces/quotes/non-ascii:",
+      any(c.isspace() or c in "\"'" or ord(c) > 126 for c in p.strip()))
 print("password first/last char class:", (p[:1].isdigit() and "digit" or "other"), "/", (p[-1:].isalpha() and "letter" or "other"))
 for k in ("GREEN_API_INSTANCE", "GREEN_API_TOKEN", "GREEN_API_URL", "GREEN_API_MEDIA_URL", "WA_GROUP_ID"):
     v = vals.get(k, "")
