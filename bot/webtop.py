@@ -146,6 +146,53 @@ def api(page: Page, path: str, body: dict) -> dict:
     return json.loads(res["text"])
 
 
+KNOWN: set = set()  # task keys already sent (set by main) - files are only downloaded for new tasks
+
+
+def get_url(page: Page, url: str) -> bytes:
+    """Download a file via its full (pre-signed) URL from inside the logged-in page."""
+    import base64
+    res = page.evaluate(
+        """async (url) => {
+            const r = await fetch(url, {credentials: 'include'});
+            if (!r.ok) return {status: r.status, b64: ''};
+            const buf = new Uint8Array(await r.arrayBuffer());
+            let s = ''; for (let i = 0; i < buf.length; i += 0x8000)
+                s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+            return {status: r.status, b64: btoa(s)};
+        }""",
+        url,
+    )
+    if res["status"] != 200:
+        raise RuntimeError(f"file download HTTP {res['status']}")
+    return base64.b64decode(res["b64"])
+
+
+def attach_files(page: Page, child: str, tasks: List[Task]) -> None:
+    for t in tasks:
+        n = getattr(t, "files_count", 0)
+        if not n or t.key in KNOWN:
+            continue
+        r = _raw_post(page, "api/assignmentsHomework/GetAssignment",
+                      {"id": child, "year": 0, "historyId": t.item_id})
+        try:
+            files = json.loads(r["text"])["data"].get("files") or []
+        except Exception as e:  # noqa: BLE001
+            log.warning("GetAssignment failed for %s: %s", t.key, e)
+            continue
+        for f in files:
+            name = f.get("displayName") or f.get("fileName") or "file"
+            if "." not in name:
+                name += f.get("fileExtantion", "")
+            tf = TaskFile(name=name, token=f.get("fileUrl", ""))
+            try:
+                tf._data = get_url(page, tf.token)
+                t.files.append(tf)
+                log.info("downloaded %s (%d bytes)", name, len(tf._data))
+            except Exception as e:  # noqa: BLE001
+                log.warning("file %s failed: %s", name, e)
+
+
 def get_file(page: Page, token: str) -> bytes:
     b64 = page.evaluate(
         """async (url) => {
@@ -249,6 +296,7 @@ def token_login(ctx, page: Page, token: str) -> None:
     if not ok:
         raise RuntimeError("WEBTOP_TOKEN: no API call succeeded (statuses=%s)" % [x["status"] for x in results])
     ctx.webtop_probe = results  # type: ignore[attr-defined]
+    ctx.webtop_child = child  # type: ignore[attr-defined]
     log.info("token login ok (%d/%d probes returned 200)", len(ok), len(results))
 
 
@@ -286,10 +334,7 @@ def fetch_tasks(discover: bool = False) -> List[Task]:
                 token_login(ctx, page, token)
                 from .parse import tasks_from_probe
                 tasks = tasks_from_probe(ctx.webtop_probe)
-                for t in tasks:
-                    for f in t.files:
-                        if f._data is None:
-                            f._data = get_file(page, f.token)
+                attach_files(page, ctx.webtop_child, tasks)
                 return tasks
             else:
                 login(page)

@@ -121,6 +121,8 @@ def run(force: bool, dry: bool, discover: bool) -> int:
             log.error("Green API instance is not connected (state=%s). Scan the QR again.", st)
             return 3
 
+    from . import webtop as _wt
+    _wt.KNOWN.update(state["sent"].keys())
     tasks = fetch_tasks()
     log.info("fetched %d task(s)", len(tasks))
     n = send_tasks(wa, chat, tasks, state, today, dry)

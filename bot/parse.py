@@ -155,7 +155,11 @@ def tasks_from_probe(results) -> List[Task]:
             continue
         for d in walk(r["body"]):
             if looks_like_task(d):
+                if "filesCount" not in d:
+                    continue  # only assignmentsHomework items (GetByDue), not other lookalikes
                 t = to_task(d)
+                t.item_id = d.get("id")
+                t.files_count = int(d.get("filesCount") or 0)
                 tasks.setdefault(t.key, t)
     log.info("parsed %d task(s) from %d probe(s)", len(tasks), len(results))
     return list(tasks.values())
