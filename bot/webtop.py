@@ -16,7 +16,7 @@ WEBTOP = "https://webtop.smartschool.co.il"
 API = "https://webtopserver.smartschool.co.il/server"
 MOE_ENTRY = "https://www.webtop.co.il/applications/loginMOENew/default.aspx"
 DEBUG_DIR = Path(os.environ.get("DEBUG_DIR", "debug"))
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+UA = ("Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 
@@ -113,14 +113,19 @@ def login(page: Page) -> None:
     page.wait_for_timeout(2500)
     log.info("submitting (url=%s) user_len=%s pass_len=%s", page.url,
              len(box.input_value()), len(pw.input_value()))
-    pw.press("Enter")
+    btn = page.locator('button[type="submit"]:visible, input[type="submit"]:visible').first
+    if btn.count():
+        bb = btn.bounding_box()
+        if bb:  # move the mouse like a person before clicking
+            page.mouse.move(bb["x"] + bb["width"] / 2 - 60, bb["y"] + bb["height"] / 2 + 30, steps=12)
+            page.mouse.move(bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2, steps=15)
+        page.wait_for_timeout(700)
+        log.info("clicking submit button (once)")
+        btn.click()
+    else:
+        log.info("no submit button found, pressing Enter")
+        pw.press("Enter")
     page.wait_for_timeout(8000)
-    if "lgn.edu.gov.il" in page.url:
-        # Enter did not submit: click the real submit button, not a tab
-        btn = page.locator('button[type="submit"]:visible, input[type="submit"]:visible').first
-        if btn.count():
-            log.info("clicking submit button")
-            btn.click()
     try:
         page.wait_for_url(re.compile(r"webtop\.smartschool\.co\.il/(?!account/login)"), timeout=90_000)
     except Exception:
@@ -345,7 +350,9 @@ def mint_token_via_bio(ctx, page: Page, path: str) -> str:
 def fetch_tasks(discover: bool = False) -> List[Task]:
     from .parse import collect_tasks  # endpoint + field mapping
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
+        # "chromium" channel = the full browser in the new headless mode (harder to tell from a real Chrome)
+        browser = p.chromium.launch(channel="chromium", headless=True,
+                                    args=["--disable-blink-features=AutomationControlled"])
         ctx = browser.new_context(locale="he-IL", timezone_id="Asia/Jerusalem", user_agent=UA,
                                   viewport={"width": 1366, "height": 900})
         ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
