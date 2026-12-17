@@ -145,3 +145,17 @@ def collect_tasks(page, api: Callable, get_file: Callable, discover: bool = Fals
                     tasks[t.key] = t
     log.info("parsed %d task(s) from %d response(s)", len(tasks), len(captured))
     return list(tasks.values())
+
+
+def tasks_from_probe(results) -> List[Task]:
+    """Token mode: build tasks from directly-called API responses (api_probe.json)."""
+    tasks: Dict[str, Task] = {}
+    for r in results:
+        if r.get("status") != 200:
+            continue
+        for d in walk(r["body"]):
+            if looks_like_task(d):
+                t = to_task(d)
+                tasks.setdefault(t.key, t)
+    log.info("parsed %d task(s) from %d probe(s)", len(tasks), len(results))
+    return list(tasks.values())

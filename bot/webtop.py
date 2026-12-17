@@ -161,17 +161,60 @@ def get_file(page: Page, token: str) -> bytes:
     return base64.b64decode(b64)
 
 
+PROBES = [
+    ("dashboard/CheckToken", {}),
+    ("dashboard/InitDashboard", {}),
+    ("dashboard/GetHomeWork", {}),
+    ("PupilCard/GetPupilLessonsAndHomework", {}),
+    ("assignmentsHomework/GetBySubject", {}),
+    ("Spaces/GetMyTasksList", {}),
+]
+
+
+def _raw_post(page: Page, path: str, body: dict) -> dict:
+    return page.evaluate(
+        """async ([url, body]) => {
+            try {
+                const r = await fetch(url, {method: 'POST', credentials: 'include',
+                    headers: {'Content-Type': 'application/json', 'language': 'he', 'rememberMe': '0'},
+                    body: JSON.stringify(body)});
+                return {status: r.status, text: await r.text()};
+            } catch (e) { return {status: -1, text: String(e)}; }
+        }""",
+        [f"{API}/{path}", body],
+    )
+
+
 def token_login(ctx, page: Page, token: str) -> None:
-    """Use a long-lived webToken cookie (captured once from a real browser) instead of a password."""
-    for dom in (".smartschool.co.il", "webtopserver.smartschool.co.il"):
-        ctx.add_cookies([{"name": "webToken", "value": token, "domain": dom, "path": "/",
-                          "secure": True, "sameSite": "None"}])
-    page.goto(WEBTOP + "/dashboard", wait_until="domcontentloaded", timeout=60_000)
-    page.wait_for_timeout(5000)
-    if "/account/login" in page.url:
-        _dump(page, "token_fail")
-        raise RuntimeError("WEBTOP_TOKEN rejected (expired or replaced by another login) | url=" + page.url)
-    log.info("token login ok url=%s", page.url)
+    """Use a long-lived webToken cookie (captured once from a real browser) instead of a password.
+
+    The Angular app is NOT loaded (it redirects to /account/login on its own checks); we stay on the
+    static login page, which is on the right origin, and call the API directly with the cookie.
+    """
+    for dom in (".smartschool.co.il", "webtopserver.smartschool.co.il", "webtop.smartschool.co.il"):
+        try:
+            ctx.add_cookies([{"name": "webToken", "value": token, "domain": dom, "path": "/",
+                              "secure": True, "sameSite": "None"}])
+        except Exception as e:  # noqa: BLE001
+            log.warning("cookie for %s: %s", dom, e)
+    page.goto(WEBTOP + "/account/login", wait_until="domcontentloaded", timeout=60_000)
+    page.wait_for_timeout(2000)
+    results = []
+    for path, body in PROBES:
+        r = _raw_post(page, path, body)
+        txt = r["text"]
+        log.info("probe %s -> %s (%d chars)", path, r["status"], len(txt))
+        try:
+            parsed = json.loads(txt)
+        except Exception:  # noqa: BLE001
+            parsed = txt[:500]
+        results.append({"path": path, "req": body, "status": r["status"], "body": parsed})
+    _debug("api_probe.json", results)
+    ok = [x for x in results if x["status"] == 200]
+    if not ok:
+        raise RuntimeError("WEBTOP_TOKEN: no API call succeeded (statuses=%s)" % [x["status"] for x in results])
+    ctx.webtop_probe = results  # type: ignore[attr-defined]
+    log.info("token login ok (%d/%d probes returned 200)", len(ok), len(results))
 
 
 def bio_login(ctx, page: Page, path: str) -> None:
@@ -206,6 +249,13 @@ def fetch_tasks(discover: bool = False) -> List[Task]:
                 bio_login(ctx, page, os.path.expanduser(bio))
             elif token:
                 token_login(ctx, page, token)
+                from .parse import tasks_from_probe
+                tasks = tasks_from_probe(ctx.webtop_probe)
+                for t in tasks:
+                    for f in t.files:
+                        if f._data is None:
+                            f._data = get_file(page, f.token)
+                return tasks
             else:
                 login(page)
             tasks = collect_tasks(page, api, get_file, discover=discover)
