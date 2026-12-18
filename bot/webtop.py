@@ -305,6 +305,26 @@ def token_login(ctx, page: Page, token: str) -> None:
     log.info("token login ok (%d/%d probes returned 200)", len(ok), len(results))
 
 
+def _persist_rotated_token(ctx, old: str) -> None:
+    """If Webtop answered with a refreshed webToken cookie, keep it (sliding expiry => no manual refresh)."""
+    try:
+        vals = {c["value"] for c in ctx.cookies() if c["name"] == "webToken" and len(c["value"]) > 100}
+        new = next((v for v in vals if v != old), "")
+        if not new:
+            log.info("webToken unchanged by the server")
+            return
+        path = os.path.expanduser(os.environ.get("HOMEWORK_ENV_FILE", "~/.homework-bot.env"))
+        lines = [l for l in open(path, encoding="utf-8").read().splitlines()
+                 if not l.lstrip("# ").startswith("WEBTOP_TOKEN=")] if os.path.exists(path) else []
+        lines.append("WEBTOP_TOKEN=" + new)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        os.chmod(path, 0o600)
+        log.info("webToken was refreshed by the server and saved (%d chars)", len(new))
+    except Exception as e:  # noqa: BLE001
+        log.warning("could not persist rotated token: %s", e)
+
+
 def mint_token_via_bio(ctx, page: Page, path: str) -> str:
     """Mint a fresh webToken from a loginByBio request body captured once from a real browser."""
     body = json.load(open(path, encoding="utf-8"))
@@ -359,19 +379,21 @@ def fetch_tasks(discover: bool = False) -> List[Task]:
         page = ctx.new_page()
         try:
             token = os.environ.get("WEBTOP_TOKEN", "").strip()
-            try:  # a token the owner sent to his own WhatsApp chat ("WT:<token>") wins
-                from .whatsapp import GreenApi
-                wa_token = GreenApi().latest_self_token()
-                if wa_token:
-                    token = wa_token
-                    log.info("using the token from the WhatsApp self-chat (%d chars)", len(wa_token))
-            except Exception as e:  # noqa: BLE001
-                log.warning("could not read token from WhatsApp: %s", e)
+            if os.environ.get("TOKEN_FROM_WHATSAPP", "").strip() == "1":
+                try:  # a token the owner sent to his own WhatsApp chat ("WT:<token>") wins
+                    from .whatsapp import GreenApi
+                    wa_token = GreenApi().latest_self_token()
+                    if wa_token:
+                        token = wa_token
+                        log.info("using the token from the WhatsApp self-chat (%d chars)", len(wa_token))
+                except Exception as e:  # noqa: BLE001
+                    log.warning("could not read token from WhatsApp: %s", e)
             bio = os.environ.get("WEBTOP_BIO_FILE", "").strip()
             if bio and os.path.exists(os.path.expanduser(bio)):
                 token = mint_token_via_bio(ctx, page, os.path.expanduser(bio))
             if token:
                 token_login(ctx, page, token)
+                _persist_rotated_token(ctx, token)
                 from .parse import tasks_from_probe
                 tasks = tasks_from_probe(ctx.webtop_probe)
                 attach_files(page, ctx.webtop_child, tasks)

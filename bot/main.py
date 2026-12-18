@@ -161,6 +161,7 @@ def main():
     p.add_argument("--discover", action="store_true", help="login, dump raw API data, print tasks")
     p.add_argument("--list-groups", action="store_true", help="print WhatsApp groups and their ids")
     p.add_argument("--test-message", action="store_true", help="send a test message to the group")
+    p.add_argument("--keepalive", action="store_true", help="touch the Webtop session only (no sending)")
     p.add_argument("--check-due", action="store_true", help="print due=true/false (for the workflow)")
     a = p.parse_args()
     if a.check_due:
@@ -178,6 +179,16 @@ def main():
         for g in GreenApi().groups():
             print(f"{g.get('id')}  {g.get('name')}")
         return 0
+    if a.keepalive:
+        from . import webtop as _wt
+        _wt.KNOWN.update(load_state().get("sent", {}).keys())
+        try:
+            _wt.fetch_tasks()
+            log.info("keepalive ok")
+            return 0
+        except Exception as e:  # noqa: BLE001
+            log.error("keepalive failed: %s", e)
+            return 4
     return run(a.force, a.dry_run, a.discover)
 
 
