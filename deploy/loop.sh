@@ -7,6 +7,7 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 export TZ=Asia/Jerusalem
 last=0; lastka=0
 while true; do
+  date +%s > "$HOME/loop.alive"
   dow=$(date +%w); hm=$((10#$(date +%H%M))); now=$(date +%s)
   if [ "$dow" -le 5 ] && [ "$hm" -ge 1200 ] && [ "$hm" -le 1420 ]; then
     if [ $((now-last)) -ge 540 ]; then bash "$DIR/deploy/run.sh"; last=$(date +%s); lastka=$last; fi
